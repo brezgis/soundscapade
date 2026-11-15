@@ -2,6 +2,7 @@ import { CHANNELS } from './channels.js';
 import { SCENES } from './scenes.js';
 import { panorama } from './panorama.js';
 import { Engine } from './audio.js';
+import { Globe, ROOM } from './globe.js';
 
 const canvas = document.getElementById('view');
 const ctx = canvas.getContext('2d');
@@ -38,7 +39,9 @@ addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- render loop
-const audio = { level: 0, low: 0, high: 0, freq: null, peak: false };
+const audio = { level: 0, low: 0, high: 0, freq: null, peak: false, px: 0, py: 0 };
+// where the pointer is, -1..1 from the centre: the scenes lean toward it a little
+addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { audio.px = (e.clientX / innerWidth) * 2 - 1; audio.py = (e.clientY / innerHeight) * 2 - 1; } }, { passive: true });
 let slow = 0, cooldown = 0, last = performance.now();
 
 function frame(now) {
@@ -79,7 +82,7 @@ function frame(now) {
 const nav = $('channels');
 CHANNELS.forEach((ch, i) => {
   const b = document.createElement('button');
-  b.textContent = ch.name;
+  b.textContent = ch.name.toLowerCase();
   b.title = ch.blurb;
   b.onclick = () => selectChannel(i);
   nav.appendChild(b);
@@ -92,6 +95,8 @@ function selectChannel(i) {
   channelIdx = i;
   const ch = CHANNELS[i];
   [...nav.querySelectorAll('button')].forEach((b, j) => { b.classList.toggle('on', j === i); b.setAttribute('aria-pressed', j === i); });
+  document.body.style.setProperty('--accent', ch.tint || '#f0b98a');
+  buildStops(ch);
   const next = layer(ch.id);
   if (next !== active) {
     if (previous && previous !== next && previous.scene.release) previous.scene.release();
@@ -105,6 +110,54 @@ function selectChannel(i) {
   if (engine) engine.playChannel(ch);
 }
 
+// ---------------------------------------------------------------- stops
+// One dot per sound on this channel, in the order the panorama passes them.
+const stops = $('stops');
+function buildStops(ch) {
+  stops.replaceChildren(...ch.tracks.map((tr, i) => {
+    const b = document.createElement('button');
+    b.title = tr.title; b.setAttribute('aria-label', tr.title);
+    b.onclick = () => engine && engine.jump(i);
+    return b;
+  }));
+}
+function markStop(index) {
+  [...stops.children].forEach((b, j) => { b.classList.toggle('on', j === index); b.setAttribute('aria-current', j === index); });
+}
+
+// ---------------------------------------------------------------- where on Earth
+// A small live globe beside the place name, turned to where the sound was recorded.
+const mini = { el: $('c-globe'), globe: null, lat: 20, lon: 0, to: null, raf: 0, timer: 0 };
+function coords(lat, lon) {
+  const f = (v, pos, neg) => `${Math.abs(v).toFixed(Math.abs(v) % 1 ? 1 : 0)}° ${v >= 0 ? pos : neg}`;
+  return `${f(lat, 'N', 'S')}, ${f(lon, 'E', 'W')}`;
+}
+function paintMini() {
+  const g = mini.globe, cv = mini.el.firstElementChild;
+  if (!g || !g.render(mini.lat, mini.lon, 58 * Math.min(window.devicePixelRatio || 1, 2) * 1.5)) return false;
+  if (cv.width !== g.canvas.width) cv.width = cv.height = g.canvas.width;
+  const c2 = cv.getContext('2d');
+  c2.clearRect(0, 0, cv.width, cv.height);
+  c2.drawImage(g.canvas, 0, 0);
+  return true;
+}
+function locate(track) {
+  cancelAnimationFrame(mini.raf); clearInterval(mini.timer);
+  const here = track.lat != null && track.mode !== 'live';   // the Now channel is already a globe
+  if (here && !mini.globe) mini.globe = new Globe({ res: '1k', clouds: false });
+  mini.el.hidden = !(here && mini.globe.ok);
+  $('c-coords').textContent = here ? (track.near ? 'near ' : '') + coords(track.lat, track.lon) : '';
+  if (mini.el.hidden) return;
+  const step = () => {                            // turn to the new place, then keep the daylight current
+    const dl = ((track.lon - mini.lon + 540) % 360) - 180, dp = track.lat - mini.lat;
+    mini.lon += dl * 0.07; mini.lat += dp * 0.07;
+    const painted = paintMini();
+    if (!painted || Math.abs(dl) > 0.05 || Math.abs(dp) > 0.05) mini.raf = requestAnimationFrame(step);
+  };
+  step();
+  mini.timer = setInterval(paintMini, 60000);
+}
+
 // ---------------------------------------------------------------- caption
 const cap = $('caption');
 let capTimer = null;
@@ -116,12 +169,14 @@ function showTrack(ch, track, index, duration) {
   const L = layers[ch.id];
   if (L && L.scene.goTo) L.scene.goTo(index, duration);
   if (ch.id === 'now') layers.now.scene.setPins(ch.tracks, track);
+  markStop(index);
   hideCaption();
   const token = capToken;
   setTimeout(() => {
     if (token !== capToken) return;              // a newer sound or channel got here first
     $('c-title').textContent = track.title;
-    $('c-place').textContent = track.place + (track.mode === 'live' ? '  ·  live' : '');
+    locate(track);
+    $('c-place').textContent = track.place + (track.mode === 'live' ? ', live' : '');
     if (track.mode === 'live') {
       const tick = () => {
         const time = new Date().toLocaleTimeString([], { timeZone: track.tz, hour: 'numeric', minute: '2-digit' });
@@ -160,6 +215,7 @@ function toggleMute() {
   muted = !muted;
   engine && engine.setMuted(muted);
   $('mute').textContent = muted ? 'sound off' : 'sound on';
+  document.body.classList.toggle('muted', muted);
 }
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;   // leave browser shortcuts alone
@@ -191,3 +247,5 @@ function unlock() {
 const startable = CHANNELS.map((c, i) => i).filter((i) => CHANNELS[i].id !== 'now');
 selectChannel(startable[Math.floor(Math.random() * startable.length)]);
 requestAnimationFrame(frame);
+// the scenes write a few words into the canvas; make sure those faces are loaded
+if (document.fonts) ['italic 300 18px Fraunces', 'italic 400 18px Fraunces', '400 14px "IBM Plex Mono"'].forEach((f) => document.fonts.load(f));

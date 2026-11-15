@@ -69,9 +69,11 @@ CHANNELS = {
 }
 
 STYLE = (
-    "Photorealistic, like a still from a calm high-end nature documentary or a large-format "
-    "landscape photograph: natural light, real textures, gentle atmosphere and depth. "
-    "Quiet and contemplative. No text, no lettering, no logos, no watermark, no border, no frame."
+    "A real photograph, not an illustration: shot by a patient natural-history photographer on a "
+    "full-frame camera. True-to-life colour and contrast, natural light with real falloff, fine detail, "
+    "a little grain, believable depth and haze. Quiet and contemplative. Not HDR, not oversaturated, no "
+    "glow, no fantasy lighting, not a painting, not a 3D render. No text, no lettering, no logos, no "
+    "watermark, no border, no frame."
 )
 
 

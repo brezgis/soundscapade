@@ -115,6 +115,8 @@ export class Engine {
     // start somewhere random: shuffled channels from the top of the shuffle, strips at a random place
     let k = channel.pano ? Math.floor(Math.random() * idx.length) : 0;
     this.skip = null;
+    // jump straight to one sound: line it up as the next in the order, then skip to it
+    this.jump = (index) => { const at = order.indexOf(index); if (at >= 0 && this.skip) { k = at; this.skip(); } };
 
     let failures = 0;
     const run = async () => {
@@ -149,6 +151,7 @@ export class Engine {
   }
 
   next() { if (this.skip) this.skip(); }
+  jump() {}
 
   async _playBuffer(track) {
     const ctx = this.ctx, buf = await this.load(track.file);
@@ -228,13 +231,13 @@ export class Engine {
     // a stream can't start before the page is allowed to play sound
     while (this.ctx.state !== 'running') await sleep(0.5);
     const mounts = await this._liveMounts();
-    if (mounts && !mounts.has(track.stream + '.mp3')) throw new Error('stream offline');
+    if (mounts && !mounts.has(track.stream + (track.ext || '.mp3'))) throw new Error('stream offline');
 
     const ctx = this.ctx;
     const el = new Audio();
     el.crossOrigin = 'anonymous';
     el.preload = 'none';
-    el.src = LIVE_BASE + track.stream + '.mp3';
+    el.src = LIVE_BASE + track.stream + (track.ext || '.mp3');
     const src = ctx.createMediaElementSource(el);
     const meter = ctx.createAnalyser();
     meter.fftSize = 2048;

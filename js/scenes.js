@@ -3,6 +3,8 @@
 // draw(ctx, w, h, t, dt, a): a = smoothed audio { level, low, high, freq, peak }
 
 import { LAND } from './land.js';
+import { Globe, project, ROOM } from './globe.js';
+const rad = Math.PI / 180;
 
 const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -292,88 +294,147 @@ function wild() {
 }
 
 // ---------------------------------------------------------------- NOW
-// A dotted globe that turns to face whichever microphone you're hearing, with
-// the sound itself drawn as a halo around it.
+// The Earth as it is this minute: NASA's Blue Marble with the real day/night
+// line and city lights on the dark side. It turns to face whichever open
+// microphone you're hearing; the other microphones glow where they are, and the
+// sound itself is drawn as a ring of light round the planet. Without WebGL it
+// falls back to a globe of dots.
 function now() {
   let pts = [], lon0 = 0, lat0 = 20, target = { lat: 30, lon: 0 }, pins = [], pulses = [], lastPulse = 0;
-  const rad = Math.PI / 180;
+  let stars = [], globe = null, was = null, hop = null, lastRender = -1;
   return {
-    init() {
+    init(w, h) {
+      if (!globe) globe = new Globe({ res: '2k', clouds: true });
       pts = [];
       for (let la = -78; la <= 78; la += 7.2) {
         const step = 7.2 / Math.max(0.25, Math.cos(la * rad));   // even spacing on the sphere
         for (let lo = -180; lo < 180; lo += step) pts.push([la, lo, 0]);
       }
       for (let i = 0; i < LAND.length; i += 2) pts.push([LAND[i], LAND[i + 1], 1]);
+      stars = Array.from({ length: Math.round((w * h) / 2600) }, () => ({
+        x: Math.random() * w, y: Math.random() * h, s: 0.4 + Math.random() ** 3 * 1.6, ph: Math.random() * TAU, sp: 0.3 + Math.random() * 1.2,
+        c: Math.random() < 0.2 ? '255,224,196' : Math.random() < 0.3 ? '196,214,255' : '240,244,255',
+      }));
     },
-    setPins(list, active) { pins = list; target = active || target; },
+    setPins(list, active) {
+      pins = list;
+      if (active && active !== target) { if (target.title) hop = { from: target, to: active, t0: null }; target = active; }
+    },
     draw(ctx, w, h, t, dt, a) {
-      const bg = ctx.createRadialGradient(w / 2, h * 0.47, 0, w / 2, h * 0.47, Math.max(w, h) * 0.7);
-      bg.addColorStop(0, '#111827'); bg.addColorStop(1, '#05070b');
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#03050a'; ctx.fillRect(0, 0, w, h);
+      const wide = w > h * 1.15;
+      const R = Math.min(w, h) * (wide ? 0.33 : 0.36), cx = w * (wide ? 0.6 : 0.5), cy = h * (wide ? 0.48 : 0.56);
+
+      // a faint band of milky light behind, and stars that don't twinkle much (there's no air out here)
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(-0.5);
+      const mw = ctx.createLinearGradient(0, -h * 0.45, 0, h * 0.45);
+      mw.addColorStop(0, 'rgba(60,80,130,0)'); mw.addColorStop(0.5, 'rgba(70,90,140,0.10)'); mw.addColorStop(1, 'rgba(60,80,130,0)');
+      ctx.fillStyle = mw; ctx.fillRect(-w * 1.5, -h * 0.45, w * 3, h * 0.9);
+      ctx.restore();
+      for (const s of stars) {
+        ctx.fillStyle = `rgba(${s.c},${0.25 + 0.55 * (0.7 + 0.3 * Math.sin(t * s.sp + s.ph)) * Math.min(1, s.s)})`;
+        ctx.fillRect(s.x, s.y, s.s, s.s);
+      }
 
       // ease toward the active location, plus a slow drift so it never sits dead still
-      let dl = ((target.lon - lon0 + 540) % 360) - 180;
-      lon0 += dl * Math.min(1, dt * 0.6);
-      lat0 += (target.lat * 0.7 - lat0) * Math.min(1, dt * 0.6);
-      const L0 = (lon0 + Math.sin(t * 0.05) * 6) * rad, P0 = lat0 * rad;
+      const dl = ((target.lon - lon0 + 540) % 360) - 180;
+      lon0 += dl * Math.min(1, dt * 0.55);
+      lat0 += (target.lat * 0.62 - lat0) * Math.min(1, dt * 0.55);
+      const lonV = lon0 + Math.sin(t * 0.05) * 5 - 9, latV = lat0;   // the microphone sits a little off-centre
+      const proj = (la, lo) => { const [x, y, z] = project(la, lo, latV, lonV); return [cx + x * R, cy - y * R, z]; };
 
-      const R = Math.min(w, h) * 0.28, cx = w / 2, cy = h * 0.47;
-      const proj = (la, lo) => {
-        const p = la * rad, l = lo * rad - L0;
-        const x = Math.cos(p) * Math.sin(l);
-        const y = Math.cos(P0) * Math.sin(p) - Math.sin(P0) * Math.cos(p) * Math.cos(l);
-        const z = Math.sin(P0) * Math.sin(p) + Math.cos(P0) * Math.cos(p) * Math.cos(l);
-        return [cx + x * R, cy - y * R, z];
-      };
-
-      // sound halo
-      const n = 128, f = a.freq;
-      ctx.beginPath();
-      for (let i = 0; i <= n; i++) {
-        const k = i % n, bin = f ? f[2 + Math.floor((k < n / 2 ? k : n - k) * 1.6)] / 255 : 0;
-        const r = R * 1.07 + bin * R * 0.22 * (0.5 + a.level);
-        const ang = (k / n) * TAU - Math.PI / 2 + t * 0.02;
-        const x = cx + Math.cos(ang) * r, y = cy + Math.sin(ang) * r;
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      // the sound, as a ring of light round the planet
+      const n = 180, f = a.freq;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [gain, width, alpha] of [[1, 5, 0.05], [1, 1.2, 0.28]]) {
+        ctx.beginPath();
+        for (let i = 0; i <= n; i++) {
+          const k = i % n, bin = f ? f[2 + Math.floor((k < n / 2 ? k : n - k) * 1.3)] / 255 : 0;
+          const r = R * 1.13 + bin * R * 0.2 * (0.5 + a.level) * gain;
+          const ang = (k / n) * TAU - Math.PI / 2 + t * 0.02;
+          const x = cx + Math.cos(ang) * r, y = cy + Math.sin(ang) * r;
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.strokeStyle = `rgba(255,190,140,${alpha + a.level * 0.4})`;
+        ctx.lineWidth = width; ctx.stroke();
       }
-      ctx.strokeStyle = `rgba(255,196,140,${0.18 + a.level * 0.4})`;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.restore();
 
-      // sphere
-      const rim = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
-      rim.addColorStop(0, 'rgba(70,90,130,0.25)'); rim.addColorStop(1, 'rgba(20,28,44,0.5)');
-      ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
-
-      for (const [la, lo, land] of pts) {
-        const [x, y, z] = proj(la, lo);
-        if (z <= 0) continue;
-        ctx.globalAlpha = land ? 0.25 + z * 0.65 : z * 0.22;
-        ctx.fillStyle = land ? '#c7d5f0' : '#7f93bb';
-        const s = land ? 2 : 1.3;
-        ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      const real = globe.ok && globe.ready;
+      if (real) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5), size = R * 2 * ROOM;
+        globe.render(latV, lonV, size * dpr, t);
+        ctx.drawImage(globe.canvas, cx - size / 2, cy - size / 2, size, size);
+      } else {
+        const rim = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+        rim.addColorStop(0, 'rgba(70,90,130,0.25)'); rim.addColorStop(1, 'rgba(20,28,44,0.5)');
+        ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fill();
+        for (const [la, lo, land] of pts) {
+          const [x, y, z] = proj(la, lo);
+          if (z <= 0) continue;
+          ctx.globalAlpha = land ? 0.25 + z * 0.65 : z * 0.22;
+          ctx.fillStyle = land ? '#c7d5f0' : '#7f93bb';
+          const s = land ? 2 : 1.3;
+          ctx.fillRect(x - s / 2, y - s / 2, s, s);
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
 
-      // pins and pulses
+      // the hop from the last microphone to this one: a great-circle arc lifted off the surface
+      if (hop) {
+        if (hop.t0 === null) hop.t0 = t;
+        const k = (t - hop.t0) / 9;
+        if (k >= 1) hop = null;
+        else {
+          const v = (p) => { const la = p.lat * rad, lo = p.lon * rad; return [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)]; };
+          const A = v(hop.from), B = v(hop.to), om = Math.acos(Math.max(-1, Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2])));
+          const head = Math.min(1, k * 2.2), fade = 1 - Math.max(0, (k - 0.55) / 0.45);
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+          let prev = null;
+          for (let i = 0; i <= 64 && om > 0.01; i++) {
+            const u = (i / 64) * head, s0 = Math.sin((1 - u) * om) / Math.sin(om), s1 = Math.sin(u * om) / Math.sin(om);
+            const lift = 1 + 0.16 * Math.sin(Math.PI * u) * Math.min(1, om);
+            const q = [0, 1, 2].map((d) => (A[d] * s0 + B[d] * s1) * lift);
+            const la = Math.asin(Math.max(-1, Math.min(1, q[1] / lift))) / rad, lo = Math.atan2(q[0], q[2]) / rad;
+            const [ux, uy, uz] = project(la, lo, latV, lonV);
+            const x = cx + ux * R * lift, y = cy - uy * R * lift;
+            const hidden = uz < 0 && Math.hypot(ux, uy) * lift < 1;      // behind the planet
+            if (prev && !hidden && !prev.hidden) {
+              ctx.strokeStyle = `rgba(255,214,170,${0.55 * fade * (0.25 + 0.75 * (i / 64))})`;
+              ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
+            }
+            prev = { x, y, hidden };
+          }
+          ctx.restore();
+        }
+      }
+
+      // the microphones
       if (t - lastPulse > 1.6 - a.level) { pulses.push(t); lastPulse = t; }
       pulses = pulses.filter((p) => t - p < 4);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       for (const pin of pins) {
         const [x, y, z] = proj(pin.lat, pin.lon);
-        if (z <= 0) continue;
-        const on = pin === target;
-        ctx.fillStyle = on ? '#ffcf9a' : 'rgba(255,207,154,0.4)';
-        ctx.beginPath(); ctx.arc(x, y, on ? 3.5 : 2, 0, TAU); ctx.fill();
+        if (z <= 0.02) continue;
+        const on = pin === target, r = (on ? 9 : 5) * (0.6 + 0.4 * z);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+        g.addColorStop(0, `rgba(255,222,180,${on ? 0.95 : 0.55})`); g.addColorStop(0.25, `rgba(255,190,130,${on ? 0.5 : 0.22})`); g.addColorStop(1, 'rgba(255,170,110,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - r * 2.4, y - r * 2.4, r * 4.8, r * 4.8);
         if (on) {
           for (const p of pulses) {
             const k = (t - p) / 4;
-            ctx.strokeStyle = `rgba(255,207,154,${(1 - k) * (0.35 + a.level * 0.5)})`;
-            ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.arc(x, y, 4 + k * R * 0.35, 0, TAU); ctx.stroke();
+            ctx.strokeStyle = `rgba(255,214,170,${(1 - k) ** 1.5 * (0.4 + a.level * 0.5)})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.ellipse(x, y, 5 + k * R * 0.3, (5 + k * R * 0.3) * (0.35 + 0.65 * z), Math.atan2(y - cy, x - cx) + Math.PI / 2, 0, TAU); ctx.stroke();
           }
         }
       }
+      ctx.restore();
     },
   };
 }

@@ -19,11 +19,13 @@ SEED = 0.3      # must match the channel's `overlap` in js/channels.js
 SIZE = (1536, 1024)
 
 STYLE = (
-    "Hyperrealistic and immersive, like a frame from a high-end documentary shot on a large-format "
-    "camera: natural light, real textures, atmospheric depth, quiet and contemplative. One continuous "
-    "photograph with a single consistent horizon line and camera height. No people looking at the camera. "
-    "No text, no lettering, no signs with legible writing, no logos, no watermark, no border, no frame, "
-    "no vignette, no split-screen, no collage."
+    "A real photograph, not an illustration: shot on a full-frame camera with a 24mm lens by a patient "
+    "documentary photographer. True-to-life colour and contrast, natural exposure with real shadows and "
+    "real highlights, fine detail, a little grain, believable atmospheric depth. Quiet and contemplative. "
+    "Not HDR, not oversaturated, no glow, no fantasy lighting, not a painting, not a 3D render. One "
+    "continuous photograph with a single consistent horizon line and camera height. No people looking at "
+    "the camera. No text, no lettering, no signs with legible writing, no logos, no watermark, no border, "
+    "no frame, no vignette, no split-screen, no collage."
 )
 
 CHAINS = {
@@ -131,7 +133,13 @@ CHAINS = {
             ("lyrebird",
              "A fern gully in eastern Australia at midday: tall straight pale eucalyptus trunks, tree ferns, "
              "a small creek, dappled light and leaf litter. The sun itself is not visible.",
-             "the trees thinning out into dry open desert country under a stormy sky"),
+             "the trees thinning out into open grassland with golden cottonwoods below great sand dunes"),
+            ("elk-bugling",
+             "Great Sand Dunes in Colorado on a late September afternoon: a wide grassland of golden "
+             "rabbitbrush and dry grass, yellow cottonwoods along a shallow creek, the huge tawny dunes "
+             "behind them and the Sangre de Cristo mountains beyond, a small herd of elk grazing in the "
+             "middle distance with one bull lifting his antlered head. Low warm sunlight from the side.",
+             "the grassland drying out into cactus desert as storm clouds build and the light goes to dusk"),
             ("spadefoot-toads",
              "The Sonoran Desert in Arizona just after a summer monsoon storm at dusk: saguaro cacti, a "
              "shallow rain pool reflecting the glowing sky, dark storm clouds breaking up. The sun itself is "
@@ -140,15 +148,26 @@ CHAINS = {
             ("loons",
              "Yellowstone Lake at evening: calm water reflecting the sky, dark pine forest on the far shore, "
              "distant mountains, a pair of common loons small on the water. The sun itself is not visible.",
-             "the lake narrowing into a quiet river with willows in late twilight"),
-            ("nightingale",
-             "A European river meadow with willow scrub at late twilight in May: deep blue sky, first stars, "
-             "the willows dark against the last light, a slow river. The sun itself is not visible.",
-             "the river bank rising into a hillside of tall dark cedars in warm hazy dusk"),
+             "the far shore rising into a hillside of tall dark cedars in warm hazy dusk"),
             ("higurashi",
              "A Japanese cedar forest on a hillside at dusk in late summer: tall straight cedar trunks, a "
              "small weathered wooden torii gate half hidden in the trees, warm last light in the haze. The "
              "sun itself is not visible.",
+             "the cedars opening onto a river meadow with willows as the dusk turns blue"),
+            ("nightingale",
+             "A European river meadow with willow scrub at late twilight in May: deep blue sky, first stars, "
+             "the willows dark against the last light, a slow river. The sun itself is not visible.",
+             "the meadow drying into open desert under a darker, starrier sky"),
+            ("coyotes",
+             "The last hour of night in the Mojave Desert, turning toward dawn. In the middle: Joshua trees "
+             "and creosote bushes on a sandy plain with granite boulder piles, dark mountains on the "
+             "horizon, two coyotes small in the middle distance, one with its head raised. The light "
+             "changes gradually and smoothly across the whole width of the picture, with no vertical "
+             "boundary anywhere: on the side nearer the twilight river meadow the sky is deep blue night "
+             "with stars and a low moon; toward the other side the stars fade, the sky pales and warms "
+             "into the first orange of sunrise, and the desert scrub thickens into bushes and then into "
+             "the misty green forest canopy of the attached edge. The ground runs on unbroken from one "
+             "end to the other.",
              None),
         ],
     },

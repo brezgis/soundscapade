@@ -2,9 +2,14 @@
 // Panels overlap by OVERLAP of their length and cross-fade (each panel's
 // leading edge is feathered), so the strip reads as one continuous picture.
 // The camera creeps slowly across the current panel and glides to the next
-// one when the sound changes. A panel may also have a transparent foreground
-// layer that slides DEPTH times faster for parallax; the procedural layers
-// (mist, light, particles) draw between the two.
+// one when the sound changes. A panel may also have transparent cut-out layers
+// in front of it, each sliding `depth` times faster than the picture for
+// parallax (nearer = faster, and softer: `blur` is baked in as depth of field).
+// The procedural layers (mist, light, particles, creatures) draw between the
+// picture and the cut-outs, or in front of everything with `top: true`.
+//
+//   art.layers: [{ img, depth = 1.6, blur = 0, drop = 0, flip = false, focus = [0.5, 1], clear, filter, alpha = 1 }]
+//   art.front:  shorthand for one layer at DEPTH
 //
 // dir: 'left'  content drifts left   (next place arrives from the right)
 //      'right' content drifts right  (next place arrives from the left)
@@ -45,14 +50,17 @@ export function panorama(cfg) {
   // room between the planets.
   let P = [], T = 0;
   let cache = [];            // per panel: feathered canvas, or null until loaded
-  let fronts = [];           // per panel: foreground canvas, null until loaded, false if none
+  let fronts = [];           // per panel: one canvas per cut-out layer (null until loaded)
+  // every panel's cut-out layers, far to near
+  const layersOf = cfg.panels.map((p) => [...(p.layers || []), ...(p.front ? [{ img: p.front, focus: p.frontFocus, filter: p.frontFilter, clear: p.frontClear }] : [])]
+    .map((l) => ({ depth: DEPTH, ...l })).sort((a, b) => a.depth - b.depth));
   const rects = [];          // per panel: where the image sits inside it (for image-anchored overlays)
   // the camera: c is where the view starts along the strip
   let c = 0, from = 0, to = 0, glideStart = -1, glideFor = GLIDE, creepStart = 0, creepFor = 90;
-  let t = 0, placed = false, frameNo = 0, lastC = 0, vel = 0, stars = null;
+  let t = 0, placed = false, frameNo = 0, lastC = 0, vel = 0, stars = null, lean = 0, tilt = 0;
   const fx = cfg.panels.map((p) => (p.fx || []).map((o) => overlay(o)));
 
-  cfg.panels.forEach((p) => { loadImage(p.img); if (p.front) loadImage(p.front); });
+  cfg.panels.forEach((p, i) => { loadImage(p.img); layersOf[i].forEach((l) => loadImage(l.img)); });
 
   const PW = () => (vertical ? W : Lp), PH = () => (vertical ? Lp : H);
   const wrap = (v) => v - T * Math.floor(v / T);
@@ -96,24 +104,29 @@ export function panorama(cfg) {
     return c2;
   }
 
-  // Foregrounds: both ends along the axis softened so they never cut off hard.
-  function buildFront(i) {
-    const p = cfg.panels[i];
-    if (!p.front) return false;
-    const img = loadImage(p.front);
+  // Cut-out layers: both ends along the axis softened so they never cut off hard.
+  function buildFront(i, j) {
+    const l = layersOf[i][j];
+    const img = loadImage(l.img);
     if (!img.complete || !img.naturalWidth) return null;
     const pw = PW(), ph = PH();
     const c2 = document.createElement('canvas');
     c2.width = pw; c2.height = ph;
     const g = c2.getContext('2d');
-    drawCover(g, img, { focus: p.frontFocus || [0.5, 1], filter: p.frontFilter }, pw, ph);
+    const soft = l.blur ? `blur(${(l.blur * Math.min(pw, ph) / 1000).toFixed(1)}px)` : '';
+    // `drop` sinks a layer below the frame (a fraction of its height), so close things only peek in
+    g.save();
+    if (l.drop && !vertical) g.translate(0, l.drop * ph);
+    if (l.flip) { g.translate(pw, 0); g.scale(-1, 1); }   // mirrored, to keep it out from behind the caption
+    drawCover(g, img, { focus: l.focus || [0.5, 1], filter: [l.filter, soft].filter(Boolean).join(' ') || null }, pw, ph);
+    g.restore();
     const grad = vertical ? g.createLinearGradient(0, 0, 0, ph) : g.createLinearGradient(0, 0, pw, 0);
     grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.1, 'rgba(0,0,0,1)');
     grad.addColorStop(0.9, 'rgba(0,0,0,1)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
     mask(g, grad, pw, ph);
     // a soft clearing so the foreground never hides the star of the picture
-    if (p.frontClear) {
-      const [cx, cy, rx, ry] = p.frontClear;
+    if (l.clear) {
+      const [cx, cy, rx, ry] = l.clear;
       g.save();
       g.globalCompositeOperation = 'destination-out';
       g.translate(cx * pw, cy * ph); g.scale(1, ry / rx);
@@ -167,7 +180,7 @@ export function panorama(cfg) {
       T = pos;
       stars = null;
       cache = cfg.panels.map(() => null);
-      fronts = cfg.panels.map(() => null);
+      fronts = layersOf.map((ls) => ls.map(() => null));
       fx.flat().forEach((o) => o.init && o.init(W, H));
     },
 
@@ -175,7 +188,7 @@ export function panorama(cfg) {
     unplace() { placed = false; },
 
     // Leaving this channel: drop the decoded panels (they rebuild cheaply on return).
-    release() { cache = cache.map(() => null); fronts = fronts.map(() => null); },
+    release() { cache = cache.map(() => null); fronts = layersOf.map((ls) => ls.map(() => null)); },
 
     // Called when a new sound starts on this channel.
     goTo(i, duration) {
@@ -208,11 +221,17 @@ export function panorama(cfg) {
 
       ctx.fillStyle = cfg.haze;
       ctx.fillRect(0, 0, w, h);
-      const cw = wrap(c);
-      if (cfg.starfield) drawStars(ctx, c);
+      // the camera is hand-held, barely: a slow sway, and it leans a little toward the
+      // pointer, so the layers keep sliding over each other even while it stands still
+      lean += ((a.px || 0) - lean) * Math.min(1, dt * 1.5);
+      tilt += ((a.py || 0) - tilt) * Math.min(1, dt * 1.5);
+      const drift = (Math.sin(t * 0.13) * 0.011 + Math.sin(t * 0.071 + 1.3) * 0.007 + lean * 0.014) * L * (cfg.sway ?? 1) * (mirrored ? -1 : 1);
+      const cw = wrap(c + drift);
+      if (cfg.starfield) drawStars(ctx, c + drift);
 
       const pw = PW(), ph = PH();
       const near = [];                           // [i, along] for every panel copy in view
+      const onTop = [];                          // living layers that belong in front of the cut-outs
 
       // panels in view, drawn in strip order so each one fades in over the last
       for (const m of [-1, 0, 1]) {
@@ -232,18 +251,19 @@ export function panorama(cfg) {
           // this panel's living layers, faded as it leaves the screen
           const weight = Math.max(0, 1 - Math.abs(along + centre) / S / (1 - overlap) * 0.9);
           if (weight > 0.01) {
-            for (const o of fx[i]) {
+            const run = (o) => {
               if (o.screen) o.draw(ctx, w, h, t, dt, a, weight, 0, 0);
               else if (o.onImage && rects[i]) { const r = rects[i]; o.draw(ctx, r.w, r.h, t, dt, a, weight, x + r.x, y + r.y); }
               else o.draw(ctx, pw, ph, t, dt, a, weight, x, y);
-            }
+            };
+            for (const o of fx[i]) (o.top ? onTop.push(() => run(o)) : run(o));
           }
         }
       }
 
       // while the camera is out in one of the gaps, a quiet label holds in the middle of the screen
       ctx.textAlign = 'center';
-      ctx.font = '300 16px "Alegreya Sans", system-ui, sans-serif';
+      ctx.font = 'italic 300 18px "Fraunces", Georgia, serif';
       const cv = cw + L / 2;                      // the strip position at the centre of the screen
       for (let i = 0; i < N; i++) {
         const label = cfg.panels[i].gapLabel;
@@ -260,18 +280,29 @@ export function panorama(cfg) {
         }
       }
 
-      // foregrounds, sliding faster than the scene behind them
-      const sway = Math.sin(t * 0.23) * 5 + Math.sin(t * 0.61) * 2;
-      for (const [i, along0] of near) {
-        if (fronts[i] === false) continue;
-        const along = (along0 + centre) * DEPTH - centre;
+      // the cut-out layers, far to near, each sliding faster than the one behind it
+      const bob = Math.sin(t * 0.23) * 5 + Math.sin(t * 0.61) * 2;
+      const stack = [];
+      for (const [i, along0] of near) layersOf[i].forEach((l, j) => stack.push([l, i, j, along0]));
+      stack.sort((p, q) => p[0].depth - q[0].depth);
+      for (const [l, i, j, along0] of stack) {
+        const along = (along0 + centre) * l.depth - centre;
         if (along > L || along + Lp < 0) continue;
-        if (!fronts[i]) fronts[i] = buildFront(i);
-        if (!fronts[i]) continue;
+        if (!fronts[i][j]) fronts[i][j] = buildFront(i, j);
+        if (!fronts[i][j]) continue;
         const [x, y] = place(along);
-        if (vertical) ctx.drawImage(fronts[i], x + sway - pw * 0.02, y, pw * 1.04, ph);
-        else ctx.drawImage(fronts[i], x, y + sway - ph * 0.01, pw, ph * 1.04);
+        const k = (l.depth - 1) / (DEPTH - 1);     // how much nearer than the picture
+        const across = bob * k - tilt * X * 0.012 * k;
+        // travelling down a tall strip, the scene you just left would still hang its cut-outs
+        // into this one: let a panel's layers go as the camera leaves it
+        const own = vertical ? Math.max(0, Math.min(1, (1 - Math.abs(along0 + centre) / S / (1 - overlap) * 0.9 - 0.2) / 0.25)) : 1;
+        if (own <= 0) continue;
+        ctx.globalAlpha = (l.alpha ?? 1) * own;
+        if (vertical) ctx.drawImage(fronts[i][j], x + across - pw * 0.03, y, pw * 1.06, ph);
+        else ctx.drawImage(fronts[i][j], x, y + across - ph * 0.03, pw, ph * 1.06);
       }
+      ctx.globalAlpha = 1;
+      for (const f of onTop) f();
 
       // keep memory bounded: forget panels well away from the camera
       if (glideStart < 0 && (++frameNo % 120) === 0) {
@@ -279,7 +310,7 @@ export function panorama(cfg) {
         for (let i = 0; i < N; i++) {
           if (keep.has(i)) continue;
           const d = Math.min(...[-1, 0, 1].map((m) => Math.abs(P[i] + m * T - cw + centre))) / S;
-          if (d > 1.6) { cache[i] = null; if (fronts[i]) fronts[i] = null; }
+          if (d > 1.6) { cache[i] = null; fronts[i] = fronts[i].map(() => null); }
         }
       }
 
@@ -357,6 +388,7 @@ function overlay(o) {
   const make = OVERLAYS[o.type];
   if (!make) throw new Error('unknown overlay ' + o.type);
   const made = make(o);
+  if (o.top) made.top = true;                  // drawn in front of the cut-out layers
   if (o.onImage) made.onImage = true;          // coordinates are fractions of the picture, not the panel
   return made;
 }
@@ -397,9 +429,12 @@ const OVERLAYS = {
   //   kinds: [{ s: sprite name, n: [min, max] per school, len: body length (fraction of
   //            panel width, at the nearest), speed: body lengths per second, every: seconds
   //            between schools, max: schools at once, y: [y0, y1], z: [far, near] (0..1),
-  //            drift: true for jellyfish (rise and pulse instead of swimming) }]
+  //            drift: true for jellyfish (rise and pulse instead of swimming),
+  //            flap: wingbeats per second or so, for birds and bats }]
+  //   dir: where the sprites live; water: the colour far ones fade into
   swimmers(o) {
     const water = o.water || 'rgb(13,58,70)';
+    const folder = o.dir || 'art/below/sprites';      // 'art/sprites' for the birds and bats of the land channels
     let schools = [], started = false;
     const timers = o.kinds.map((k) => rnd(0, k.every ?? 20));
     function spawn(k, w, h, anywhere) {
@@ -417,10 +452,10 @@ const OVERLAYS = {
       const x = anywhere ? rnd(0.05, 0.95) : (vx > 0 ? -spread * 1.5 - len : 1 + spread * 1.5 + len);
       const [y0, y1] = k.y || [0.2, 0.8];
       const y = k.drift && !anywhere ? y1 + 0.05 : rnd(y0, y1);
-      schools.push({ k, z, band: Math.round(z * (BANDS - 1)), len, members, x, y, vx, vy, spread, src: `art/below/sprites/${k.s}.webp` });
+      schools.push({ k, z, band: Math.round(z * (BANDS - 1)), len, members, x, y, vx, vy, spread, src: `${folder}/${k.s}.webp` });
       schools.sort((p, q) => p.z - q.z);                  // far ones first
     }
-    o.kinds.forEach((k) => loadImage(`art/below/sprites/${k.s}.webp`));
+    o.kinds.forEach((k) => loadImage(`${folder}/${k.s}.webp`));
     return {
       draw(ctx, w, h, t, dt, a, wt, ox, oy) {
         if (!started) {                                   // arrive to a scene that is already alive
@@ -460,7 +495,8 @@ const OVERLAYS = {
             } else {
               ctx.scale(m.sc * (s.vx < 0 ? -1 : 1), m.sc);
               ctx.rotate(s.vy / (Math.abs(s.vx) + 1e-6) * 0.5 + Math.sin(t * 0.7 * m.wob + m.ph) * 0.04);
-              ctx.transform(1, 0, Math.sin(t * sp * (k.tail ?? 1) + m.ph) * 0.04, 1, 0, 0);   // a little body flex
+              if (k.flap) ctx.scale(1, 0.4 + 0.6 * Math.abs(Math.sin(t * k.flap * m.wob + m.ph)));   // wingbeats, seen from far off
+              else ctx.transform(1, 0, Math.sin(t * sp * (k.tail ?? 1) + m.ph) * 0.04, 1, 0, 0);   // a little body flex
             }
             ctx.drawImage(b.c, -dw / 2, -dh / 2, dw, dh);
             ctx.restore();
@@ -637,7 +673,7 @@ const OVERLAYS = {
           ctx.strokeStyle = `rgba(230,90,80,${0.7 * k * wt})`; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.ellipse(x, y0 + 4.5 * lh, lh * 0.75, lh * 3.4, 0, 0, TAU * k); ctx.stroke();
           ctx.fillStyle = `rgba(230,90,80,${0.8 * k * wt})`;
-          ctx.font = `italic 400 ${Math.round(lh * 0.7)}px "Alegreya Sans", system-ui, sans-serif`;
+          ctx.font = `italic 400 ${Math.round(lh * 0.7)}px "Fraunces", Georgia, serif`;
           ctx.fillText('Wow!', x - lh * 1.9, y0 + 2.6 * lh);
         }
         ctx.restore();

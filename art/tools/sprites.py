@@ -30,12 +30,31 @@ SPRITES = {
     "sperm-whale": "a single sperm whale swimming, huge blunt square head, dark grey wrinkled skin, long body",
 }
 
+# Fliers for the land channels (art/sprites/): the same idea in air.
+FLIERS = {
+    "swift": "a single swift in flight, small dark sickle-winged bird, wings spread wide",
+    "egret": "a single great egret in flight, white, neck folded back, long legs trailing, wings spread on the downstroke",
+    "gull": "a single gull in flight, white and pale grey, wings spread wide",
+    "pigeon": "a single feral pigeon in flight, grey with an iridescent neck, wings raised",
+    "bat": "a single small bat in flight, dark brown, wings fully spread",
+    "raven": "a single raven in flight, glossy black, wings spread wide, wedge tail",
+}
+AIR = ("in clean side view facing RIGHT, the whole animal in frame with a margin around it, centred, photorealistic "
+       "like a high-end natural history documentary still, soft even daylight. Nothing else: no sky, no clouds, no "
+       "ground, no shadow, no other animals. Clean natural edges. No text, no watermark, no border.")
+
+
 
 def job(name):
     RAW.mkdir(parents=True, exist_ok=True)
     if (RAW / f"{name}.png").exists():
         return f"skip {name}"
-    prompt = (f"Use the $imagegen tool to create exactly one image at size 1536x1024 (landscape) and save it in "
+    if name in FLIERS:
+        prompt = (f"Use the $imagegen tool to create exactly one image at size 1536x1024 (landscape) and save it in "
+                  f"the current directory as {name}.png. Do not write any other files. The image must be a PNG with "
+                  f"a TRANSPARENT background (real alpha channel, background: transparent). Show {FLIERS[name]}, {AIR}")
+    else:
+      prompt = (f"Use the $imagegen tool to create exactly one image at size 1536x1024 (landscape) and save it in "
               f"the current directory as {name}.png. Do not write any other files. The image must be a PNG with "
               f"a TRANSPARENT background (real alpha channel, background: transparent). Show {SPRITES[name]}, "
               f"underwater, photorealistic like a high-end natural history documentary still, in clean side view "
@@ -54,9 +73,9 @@ def job(name):
 
 def prep():
     from PIL import Image
-    out = ART / "below" / "sprites"
-    out.mkdir(parents=True, exist_ok=True)
-    for name in SPRITES:
+    for name in list(SPRITES) + list(FLIERS):
+        out = ART / "sprites" if name in FLIERS else ART / "below" / "sprites"
+        out.mkdir(parents=True, exist_ok=True)
         src = RAW / f"{name}.png"
         if not src.exists():
             print("missing", name); continue
