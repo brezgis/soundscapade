@@ -1,15 +1,49 @@
+<div align="center">
+
 # Soundscapade
 
 This is a soundscape escapade. It is kind of like those calming nature-sound apps, but the sounds are weird.
 
 **Listen at [sound.brezgis.com](https://sound.brezgis.com).**
 
-![A gibbon in a misty forest giving way to a Moscow metro station as the channel changes](docs/demo.webp)
+<img src="docs/demo.webp" alt="A gibbon in a misty forest giving way to a Moscow metro station as the channel changes" width="100%">
 
-| | |
-|---|---|
-| ![Saturn and its rings in the Above channel](docs/saturn.webp)<br>The Above channel plays the radio waves of Saturn's aurora. | ![An orca gliding under green water in the Below channel](docs/orcas.webp)<br>The Below channel listens to orcas in Alaska. |
-| ![St Mark's Square under a pink sky in the Cities channel](docs/venice.webp)<br>The Cities channel visits Venice at dawn. | ![The globe on its night side in the Now channel, with a microphone glowing](docs/now-globe.webp)<br>The Now channel opens live microphones around the world. |
+</div>
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/saturn.webp" alt="Saturn and its rings in the Above channel" width="100%">
+
+The Above channel plays the radio waves of Saturn's aurora.
+
+</td>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/orcas.webp" alt="An orca gliding under green water in the Below channel" width="100%">
+
+The Below channel listens to orcas in Alaska.
+
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/venice.webp" alt="St Mark&#x27;s Square under a pink sky in the Cities channel" width="100%">
+
+The Cities channel visits Venice at dawn.
+
+</td>
+<td width="50%" align="center" valign="top">
+
+<img src="docs/now-globe.webp" alt="The globe on its night side in the Now channel, with a microphone glowing" width="100%">
+
+The Now channel opens live microphones around the world.
+
+</td>
+</tr>
+</table>
 
 It is a full-screen, slowly drifting window onto strange real sounds, such as Saturn's radio, seals trilling under Arctic
 ice, a café in Greenland, cold-war numbers stations, the Wow! signal, and open microphones somewhere in the world right
